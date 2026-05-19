@@ -1,0 +1,876 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DNS Domain Filter</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Cabinet+Grotesk:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #08090c;
+      --surface: #0f1117;
+      --surface2: #161b26;
+      --surface3: #1d2436;
+      --border: rgba(255,255,255,0.06);
+      --border2: rgba(255,255,255,0.11);
+      --border3: rgba(255,255,255,0.18);
+      --text: #e2e8f8;
+      --text2: #8892a8;
+      --text3: #4a5568;
+      --green: #22d3a5;
+      --green-dim: rgba(34,211,165,0.1);
+      --green-border: rgba(34,211,165,0.25);
+      --red: #ff5f6d;
+      --red-dim: rgba(255,95,109,0.1);
+      --blue: #4f9cf9;
+      --blue-dim: rgba(79,156,249,0.1);
+      --yellow: #fbbf24;
+      --yellow-dim: rgba(251,191,36,0.1);
+      --mono: 'JetBrains Mono', monospace;
+      --sans: 'Cabinet Grotesk', sans-serif;
+    }
+
+    body {
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 2.5rem 1.25rem 5rem;
+    }
+
+    /* subtle scanline bg */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background:
+        repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(255,255,255,0.008) 2px, rgba(255,255,255,0.008) 4px),
+        radial-gradient(ellipse 60% 50% at 50% 0%, rgba(79,156,249,0.06) 0%, transparent 70%);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .wrap { width: 100%; max-width: 600px; position: relative; z-index: 1; }
+
+    /* ── Header ── */
+    .header { margin-bottom: 2rem; }
+
+    .logo {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--green);
+      letter-spacing: 0.12em;
+      margin-bottom: 1.2rem;
+    }
+    .logo-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); animation: pulse 2s ease-in-out infinite; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+    h1 { font-family: var(--sans); font-size: clamp(2rem, 6vw, 3rem); font-weight: 800; line-height: 1.1; letter-spacing: -0.04em; color: #fff; }
+    h1 em { font-style: normal; color: var(--green); }
+
+    .tagline { font-family: var(--mono); font-size: 12px; color: var(--text2); margin-top: 0.6rem; line-height: 1.6; }
+
+    /* ── Card ── */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border2);
+      border-radius: 16px;
+      padding: 1.5rem;
+      margin-bottom: 1rem;
+    }
+
+    .card-title {
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--text3);
+      margin-bottom: 1rem;
+    }
+
+    /* ── Tabs ── */
+    .tabs { display: flex; gap: 4px; background: var(--surface2); border-radius: 10px; padding: 4px; margin-bottom: 0; }
+    .tab-btn { flex: 1; background: transparent; border: none; border-radius: 7px; padding: 8px 0; font-family: var(--sans); font-size: 13px; font-weight: 600; color: var(--text2); cursor: pointer; transition: all 0.15s; }
+    .tab-btn.active { background: var(--surface3); color: var(--text); }
+    .tab-panel { display: none; margin-top: 1rem; }
+    .tab-panel.active { display: block; }
+
+    /* Drop zone */
+    #drop-zone {
+      border: 1px dashed var(--border3);
+      border-radius: 10px;
+      padding: 2rem;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.15s;
+      background: var(--surface2);
+    }
+    #drop-zone:hover, #drop-zone.drag-over { background: var(--blue-dim); border-color: var(--blue); }
+    #drop-zone svg { display: block; margin: 0 auto 0.75rem; color: var(--text3); }
+    #drop-zone .dz-main { font-size: 14px; font-weight: 600; color: var(--text); margin-bottom: 3px; }
+    #drop-zone .dz-sub { font-family: var(--mono); font-size: 11px; color: var(--text2); }
+    #file-input { display: none; }
+
+    /* Textarea */
+    #domain-textarea {
+      width: 100%;
+      min-height: 140px;
+      background: var(--surface2);
+      border: 1px solid var(--border2);
+      border-radius: 10px;
+      padding: 0.8rem 1rem;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text);
+      resize: vertical;
+      outline: none;
+      line-height: 1.9;
+    }
+    #domain-textarea::placeholder { color: var(--text3); }
+    #domain-textarea:focus { border-color: var(--green); }
+
+    /* ── Filter Options ── */
+    .options-grid { display: flex; flex-direction: column; gap: 12px; }
+
+    .opt-row { display: flex; flex-direction: column; gap: 6px; }
+    .opt-label { font-family: var(--mono); font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text3); }
+
+    select, input[type="text"] {
+      width: 100%;
+      background: var(--surface2);
+      border: 1px solid var(--border2);
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-family: var(--mono);
+      font-size: 13px;
+      color: var(--text);
+      outline: none;
+      appearance: none;
+      cursor: pointer;
+      transition: border-color 0.15s;
+    }
+    select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238892a8' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; padding-right: 36px; }
+    select:focus, input[type="text"]:focus { border-color: var(--green); }
+    select option { background: var(--surface2); }
+
+    /* conditional panels */
+    .cond { display: none; }
+    .cond.visible { display: flex; flex-direction: column; gap: 12px; }
+
+    /* sub-option pills for DMARC policy */
+    .policy-group { display: flex; gap: 8px; flex-wrap: wrap; }
+    .policy-pill {
+      flex: 1;
+      min-width: 140px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--surface2);
+      border: 1px solid var(--border2);
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text2);
+      cursor: pointer;
+      transition: all 0.15s;
+      user-select: none;
+    }
+    .policy-pill input[type="radio"] { display: none; }
+    .policy-pill .dot { width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--border3); transition: all 0.15s; flex-shrink: 0; }
+    .policy-pill.selected { border-color: var(--green-border); background: var(--green-dim); color: var(--text); }
+    .policy-pill.selected .dot { background: var(--green); border-color: var(--green); box-shadow: 0 0 6px var(--green); }
+
+    /* mx sub-option pills */
+    .mx-group { display: flex; gap: 8px; flex-wrap: wrap; }
+    .mx-pill {
+      flex: 1;
+      min-width: 120px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--surface2);
+      border: 1px solid var(--border2);
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text2);
+      cursor: pointer;
+      transition: all 0.15s;
+      user-select: none;
+    }
+    .mx-pill input[type="radio"] { display: none; }
+    .mx-pill .dot { width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--border3); transition: all 0.15s; flex-shrink: 0; }
+    .mx-pill.selected { border-color: var(--blue); background: var(--blue-dim); color: var(--text); }
+    .mx-pill.selected .dot { background: var(--blue); border-color: var(--blue); box-shadow: 0 0 6px var(--blue); }
+
+    .hint { font-family: var(--mono); font-size: 11px; color: var(--text3); line-height: 1.6; padding: 8px 12px; background: var(--surface2); border-radius: 8px; border-left: 2px solid var(--border3); }
+    .hint code { color: var(--green); }
+
+    /* ── Run button ── */
+    #run-btn {
+      width: 100%;
+      background: var(--green);
+      color: #08090c;
+      border: none;
+      border-radius: 10px;
+      padding: 13px 0;
+      font-family: var(--sans);
+      font-size: 15px;
+      font-weight: 800;
+      cursor: pointer;
+      letter-spacing: -0.01em;
+      transition: opacity 0.15s, box-shadow 0.15s;
+      margin-top: 0.25rem;
+    }
+    #run-btn:hover { opacity: 0.88; box-shadow: 0 0 28px rgba(34,211,165,0.3); }
+    #run-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    /* ── Stats ── */
+    .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 1rem; }
+    .stat { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 1rem; }
+    .stat-label { font-family: var(--mono); font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text3); margin-bottom: 6px; }
+    .stat-val { font-size: 24px; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
+    .stat-val.g { color: var(--green); }
+    .stat-val.r { color: var(--red); }
+
+    /* ── Progress ── */
+    #progress-wrap { display: none; margin-bottom: 1rem; }
+    #progress-bar-bg { height: 3px; background: var(--surface3); border-radius: 99px; overflow: hidden; }
+    #progress-bar { height: 100%; width: 0%; background: linear-gradient(90deg, var(--green), #7affd4); border-radius: 99px; transition: width 0.18s ease; }
+    #progress-label { font-family: var(--mono); font-size: 11px; color: var(--text2); margin-top: 7px; }
+
+    /* ── Log ── */
+    #log { display: none; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 0.85rem 1rem; max-height: 240px; overflow-y: auto; margin-bottom: 1rem; font-family: var(--mono); font-size: 12px; line-height: 2; color: var(--text); scrollbar-width: thin; scrollbar-color: var(--surface3) transparent; }
+
+    /* ── Actions ── */
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    #dl-btn { display: none; background: var(--green); color: #08090c; border: none; border-radius: 8px; padding: 10px 20px; font-family: var(--sans); font-size: 13px; font-weight: 700; cursor: pointer; transition: opacity 0.15s; }
+    #dl-btn:hover { opacity: 0.85; }
+    #copy-btn { display: none; background: transparent; color: var(--blue); border: 1px solid rgba(79,156,249,0.3); border-radius: 8px; padding: 10px 18px; font-family: var(--sans); font-size: 13px; cursor: pointer; transition: background 0.15s; }
+    #copy-btn:hover { background: var(--blue-dim); }
+    #reset-btn { display: none; background: transparent; color: var(--text2); border: 1px solid var(--border2); border-radius: 8px; padding: 10px 18px; font-family: var(--sans); font-size: 13px; cursor: pointer; transition: background 0.15s, color 0.15s; }
+    #reset-btn:hover { background: var(--surface2); color: var(--text); }
+
+    .notice { font-family: var(--mono); font-size: 11px; color: var(--text3); margin-top: 1.5rem; line-height: 1.8; }
+    .notice code { color: var(--blue); background: var(--surface); padding: 1px 5px; border-radius: 4px; }
+
+    footer { margin-top: 2.5rem; font-family: var(--mono); font-size: 10px; color: var(--text3); text-align: center; letter-spacing: 0.05em; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="header">
+    <div class="logo"><span class="logo-dot"></span>DNS · FILTER · TOOL</div>
+    <h1>Domain <em>Filter</em></h1>
+    <p class="tagline">TXT · MX lookup — filter by record type, policy, or keyword.</p>
+  </div>
+
+  <!-- Input card -->
+  <div class="card">
+    <div class="card-title">01 — Input Domains</div>
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('file')">Upload File</button>
+      <button class="tab-btn" onclick="switchTab('text')">Paste Domains</button>
+    </div>
+    <div class="tab-panel active" id="tab-file">
+      <div id="drop-zone" onclick="document.getElementById('file-input').click()">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M12 12V4M8 8l4-4 4 4"/></svg>
+        <div class="dz-main">Click to upload or drag & drop</div>
+        <div class="dz-sub">plain .txt — one domain per line</div>
+      </div>
+      <input type="file" id="file-input" accept=".txt,text/plain">
+    </div>
+    <div class="tab-panel" id="tab-text">
+      <textarea id="domain-textarea" placeholder="Paste domains here, one per line:&#10;&#10;example.com&#10;csif.es&#10;google.com"></textarea>
+    </div>
+  </div>
+
+  <!-- Filter options card -->
+  <div class="card">
+    <div class="card-title">02 — Filter Options</div>
+    <div class="options-grid">
+
+      <!-- Record type dropdown -->
+      <div class="opt-row">
+        <div class="opt-label">Record Type</div>
+        <select id="record-type" onchange="onRecordTypeChange()">
+          <option value="">— Select record type —</option>
+          <option value="txt">TXT Record (DMARC)</option>
+          <option value="spf">TXT Record (SPF)</option>
+          <option value="mx">MX Record</option>
+          <option value="ns">NS Record</option>
+        </select>
+      </div>
+
+      <!-- TXT sub-options -->
+      <div class="cond" id="cond-txt">
+        <div class="opt-row">
+          <div class="opt-label">DMARC Policy to Keep</div>
+          <div class="policy-group">
+            <label class="policy-pill" id="pill-none" onclick="selectPolicy('none')">
+              <input type="radio" name="policy" value="none">
+              <span class="dot"></span>
+              none
+            </label>
+            <label class="policy-pill" id="pill-quarantine" onclick="selectPolicy('quarantine')">
+              <input type="radio" name="policy" value="quarantine">
+              <span class="dot"></span>
+              quarantine
+            </label>
+            <label class="policy-pill" id="pill-reject" onclick="selectPolicy('reject')">
+              <input type="radio" name="policy" value="reject">
+              <span class="dot"></span>
+              reject
+            </label>
+            <label class="policy-pill" id="pill-nq" onclick="selectPolicy('none_quarantine')">
+              <input type="radio" name="policy" value="none_quarantine">
+              <span class="dot"></span>
+              none + quarantine
+            </label>
+          </div>
+        </div>
+        <!-- keyword box shown for all policies -->
+        <div class="cond" id="cond-keyword">
+          <div class="opt-row">
+            <div class="opt-label">TXT Must Contain (optional)</div>
+            <input type="text" id="keyword-input" placeholder="e.g.  fo=1   or   vali.email   or leave blank">
+            <div class="hint">If filled, domain is kept only when the DMARC TXT record also contains this text. Leave blank to keep all matched domains.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- MX sub-options -->
+      <div class="cond" id="cond-mx">
+        <div class="opt-row">
+          <div class="opt-label">MX Filter Type</div>
+          <div class="mx-group">
+            <label class="mx-pill" id="pill-outlook" onclick="selectMX('outlook')">
+              <input type="radio" name="mx-type" value="outlook">
+              <span class="dot"></span>
+              Outlook / Microsoft
+            </label>
+            <label class="mx-pill" id="pill-self" onclick="selectMX('self')">
+              <input type="radio" name="mx-type" value="self">
+              <span class="dot"></span>
+              Self-hosted MX
+            </label>
+            <label class="mx-pill" id="pill-mx-keyword" onclick="selectMX('keyword')">
+              <input type="radio" name="mx-type" value="keyword">
+              <span class="dot"></span>
+              Contains keyword
+            </label>
+          </div>
+        </div>
+        <!-- keyword input for MX -->
+        <div class="cond" id="cond-mx-keyword">
+          <div class="opt-row">
+            <div class="opt-label">MX Must Contain</div>
+            <input type="text" id="mx-keyword-input" placeholder="e.g.  google   or   mail.protection.outlook.com">
+            <div class="hint">Domain is kept if any of its MX records contain this text.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SPF sub-options -->
+      <div class="cond" id="cond-spf">
+        <div class="opt-row">
+          <div class="opt-label">SPF Filter Type</div>
+          <div class="mx-group">
+            <label class="mx-pill" id="pill-spf-exists" onclick="selectSPF('exists')">
+              <input type="radio" name="spf-type" value="exists">
+              <span class="dot"></span>
+              Has SPF record
+            </label>
+            <label class="mx-pill" id="pill-spf-none" onclick="selectSPF('no_spf')">
+              <input type="radio" name="spf-type" value="no_spf">
+              <span class="dot"></span>
+              No SPF record
+            </label>
+            <label class="mx-pill" id="pill-spf-keyword" onclick="selectSPF('keyword')">
+              <input type="radio" name="spf-type" value="keyword">
+              <span class="dot"></span>
+              Contains keyword
+            </label>
+          </div>
+        </div>
+        <!-- SPF keyword input -->
+        <div class="cond" id="cond-spf-keyword">
+          <div class="opt-row">
+            <div class="opt-label">SPF Must Contain</div>
+            <input type="text" id="spf-keyword-input" placeholder="e.g.  include:sendgrid.net   or   ~all   or   -all">
+            <div class="hint">Domain is kept if its SPF TXT record contains this text.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- NS sub-options -->
+      <div class="cond" id="cond-ns">
+        <div class="opt-row">
+          <div class="opt-label">NS Filter Type</div>
+          <div class="mx-group">
+            <label class="mx-pill" id="pill-ns-exists" onclick="selectNS('exists')">
+              <input type="radio" name="ns-type" value="exists">
+              <span class="dot"></span>
+              Has NS record
+            </label>
+            <label class="mx-pill" id="pill-ns-keyword" onclick="selectNS('keyword')">
+              <input type="radio" name="ns-type" value="keyword">
+              <span class="dot"></span>
+              Contains keyword
+            </label>
+          </div>
+        </div>
+        <div class="cond" id="cond-ns-keyword">
+          <div class="opt-row">
+            <div class="opt-label">NS Must Contain</div>
+            <input type="text" id="ns-keyword-input" placeholder="e.g.  cloudflare.com   or   awsdns   or   googledomains.com">
+            <div class="hint">Domain is kept if any of its NS records contain this text.</div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Run button -->
+  <button id="run-btn" onclick="runFilter()" disabled>Run Filter</button>
+
+  <!-- Stats -->
+  <div class="stats" style="margin-top:1rem;">
+    <div class="stat"><div class="stat-label">Total</div><div class="stat-val" id="s-total">—</div></div>
+    <div class="stat"><div class="stat-label">Matched</div><div class="stat-val g" id="s-matched">—</div></div>
+    <div class="stat"><div class="stat-label">Skipped</div><div class="stat-val r" id="s-skipped">—</div></div>
+  </div>
+
+  <div id="progress-wrap">
+    <div id="progress-bar-bg"><div id="progress-bar"></div></div>
+    <div id="progress-label">Checking 0 / 0...</div>
+  </div>
+
+  <div id="log"></div>
+
+  <div class="actions">
+    <button id="dl-btn" onclick="downloadResult()">↓ Download results.txt</button>
+    <button id="copy-btn" onclick="copyResult()">Copy to clipboard</button>
+    <button id="reset-btn" onclick="resetApp()">Start over</button>
+  </div>
+
+  <div class="notice">
+    DNS lookups via <code>dns.google</code> + <code>cloudflare-dns.com</code> · 60 concurrent workers · 100% client-side<br>
+    Supports: <code>DMARC TXT</code> · <code>SPF TXT</code> · <code>MX</code> · <code>NS</code>
+  </div>
+</div>
+
+<footer>DNS FILTER TOOL · RUNS IN BROWSER · NO DATA SENT</footer>
+
+<script>
+  // ── State ──
+  let selectedPolicy = null;
+  let selectedMX = null;
+  let selectedSPF = null;
+  let selectedNS = null;
+  let matchedDomains = [];
+  let totalDomains = 0, skippedCount = 0, checkedCount = 0;
+  let logBuffer = [], logFlushTimer = null, lastUIUpdate = 0;
+
+  const RESOLVERS = [
+    { url: 'https://dns.google/resolve', headers: {} },
+    { url: 'https://cloudflare-dns.com/dns-query', headers: { 'Accept': 'application/dns-json' } }
+  ];
+
+  // ── UI Controls ──
+  function switchTab(tab) {
+    document.querySelectorAll('.tab-btn').forEach((b, i) => b.classList.toggle('active', (tab==='file')?i===0:i===1));
+    document.getElementById('tab-file').classList.toggle('active', tab==='file');
+    document.getElementById('tab-text').classList.toggle('active', tab==='text');
+  }
+
+  function show(id) { document.getElementById(id).classList.add('visible'); }
+  function hide(id) { document.getElementById(id).classList.remove('visible'); }
+
+  function onRecordTypeChange() {
+    const v = document.getElementById('record-type').value;
+    hide('cond-txt'); hide('cond-mx'); hide('cond-keyword'); hide('cond-mx-keyword');
+    hide('cond-spf'); hide('cond-spf-keyword');
+    hide('cond-ns'); hide('cond-ns-keyword');
+    selectedPolicy = null; selectedMX = null; selectedSPF = null; selectedNS = null;
+    document.querySelectorAll('.policy-pill').forEach(p => p.classList.remove('selected'));
+    document.querySelectorAll('.mx-pill').forEach(p => p.classList.remove('selected'));
+    document.getElementById('keyword-input').value = '';
+    if (v === 'txt') show('cond-txt');
+    if (v === 'mx')  show('cond-mx');
+    if (v === 'spf') show('cond-spf');
+    if (v === 'ns')  show('cond-ns');
+    updateRunBtn();
+  }
+
+  function selectPolicy(val) {
+    selectedPolicy = val;
+    ['none','quarantine','reject','nq'].forEach(k => {
+      document.getElementById('pill-'+k).classList.toggle('selected',
+        (k === 'nq') ? val === 'none_quarantine' : val === k
+      );
+    });
+    // always show keyword box once a policy is selected
+    show('cond-keyword');
+    updateRunBtn();
+  }
+
+  function selectMX(val) {
+    selectedMX = val;
+    ['outlook','self','mx-keyword'].forEach(k => document.getElementById('pill-'+k).classList.toggle('selected', val===k));
+    if (val === 'keyword') show('cond-mx-keyword');
+    else hide('cond-mx-keyword');
+    updateRunBtn();
+  }
+
+  function selectSPF(val) {
+    selectedSPF = val;
+    ['spf-exists','spf-none','spf-keyword'].forEach(k => {
+      const map = { 'spf-exists': 'exists', 'spf-none': 'no_spf', 'spf-keyword': 'keyword' };
+      document.getElementById('pill-'+k).classList.toggle('selected', map[k] === val);
+    });
+    if (val === 'keyword') show('cond-spf-keyword');
+    else hide('cond-spf-keyword');
+    updateRunBtn();
+  }
+
+  function selectNS(val) {
+    selectedNS = val;
+    ['ns-exists','ns-keyword'].forEach(k => {
+      const map = { 'ns-exists': 'exists', 'ns-keyword': 'keyword' };
+      document.getElementById('pill-'+k).classList.toggle('selected', map[k] === val);
+    });
+    if (val === 'keyword') show('cond-ns-keyword');
+    else hide('cond-ns-keyword');
+    updateRunBtn();
+  }
+
+  function updateRunBtn() {
+    const rt = document.getElementById('record-type').value;
+    const ok = (rt === 'txt' && selectedPolicy) || (rt === 'mx' && selectedMX) || (rt === 'spf' && selectedSPF) || (rt === 'ns' && selectedNS);
+    document.getElementById('run-btn').disabled = !ok;
+  }
+
+  // ── DNS Helpers ──
+  async function fetchDNS(name, type, resolver) {
+    const res = await fetch(`${resolver.url}?name=${encodeURIComponent(name)}&type=${type}`, { headers: resolver.headers });
+    return res.json();
+  }
+
+  async function queryDNS(name, type) {
+    const timeout = ms => new Promise((_,r) => setTimeout(() => r('timeout'), ms));
+    try {
+      return await Promise.race([fetchDNS(name, type, RESOLVERS[0]), timeout(5000)]);
+    } catch {
+      try { return await fetchDNS(name, type, RESOLVERS[1]); }
+      catch { return { Answer: null }; }
+    }
+  }
+
+  function parseDmarcRecord(answers) {
+    if (!answers) return null;
+    for (const ans of answers) {
+      const raw = (ans.data||'').replace(/"/g,'').replace(/\s+/g,' ').trim();
+      if (/v=dmarc1/i.test(raw)) return raw;
+    }
+    return null;
+  }
+
+  function getDmarcTag(record, tag) {
+    for (const part of record.split(';').map(t=>t.trim())) {
+      const eq = part.indexOf('=');
+      if (eq === -1) continue;
+      if (part.slice(0,eq).trim().toLowerCase() === tag) return part.slice(eq+1).trim().toLowerCase();
+    }
+    return null;
+  }
+
+  // ── Match Logic ──
+  async function checkDomain(domain) {
+    const rt = document.getElementById('record-type').value;
+
+    if (rt === 'txt') {
+      const json = await queryDNS('_dmarc.' + domain, 'TXT');
+      const record = parseDmarcRecord(json.Answer);
+      const kw = document.getElementById('keyword-input').value.trim().toLowerCase();
+
+      // Helper: apply optional keyword filter on top of policy match
+      function kwMatch(rec) {
+        if (!kw) return true;
+        return rec ? rec.toLowerCase().includes(kw) : false;
+      }
+
+      if (selectedPolicy === 'none') {
+        if (!record) return false;
+        const p = getDmarcTag(record, 'p');
+        if (p !== 'none') return false;
+        return kwMatch(record);
+      }
+
+      if (selectedPolicy === 'quarantine') {
+        if (!record) return false;
+        const p = getDmarcTag(record, 'p');
+        if (p !== 'quarantine') return false;
+        return kwMatch(record);
+      }
+
+      if (selectedPolicy === 'reject') {
+        if (!record) return false;
+        const p = getDmarcTag(record, 'p');
+        if (p !== 'reject') return false;
+        return kwMatch(record);
+      }
+
+      if (selectedPolicy === 'none_quarantine') {
+        // no DMARC at all → treat as none → keep
+        if (!record) return kw ? false : true;
+        const p = getDmarcTag(record, 'p');
+        if (p !== 'none' && p !== 'quarantine') return false;
+        return kwMatch(record);
+      }
+    }
+
+    if (rt === 'mx') {
+      const json = await queryDNS(domain, 'MX');
+      const answers = json.Answer || [];
+
+      if (selectedMX === 'outlook') {
+        return answers.some(a => {
+          const mx = (a.data||'').toLowerCase();
+          return mx.includes('outlook.com') || mx.includes('protection.outlook.com');
+        });
+      }
+
+      if (selectedMX === 'self') {
+        const d = domain.toLowerCase();
+        return answers.some(a => {
+          const parts = (a.data||'').trim().split(/\s+/);
+          const host = (parts[parts.length-1]||'').toLowerCase().replace(/\.$/,'');
+          return host === d || host.endsWith('.'+d);
+        });
+      }
+
+      if (selectedMX === 'keyword') {
+        const kw = document.getElementById('mx-keyword-input').value.trim().toLowerCase();
+        if (!kw) return false;
+        return answers.some(a => (a.data||'').toLowerCase().includes(kw));
+      }
+    }
+
+    if (rt === 'spf') {
+      const json = await queryDNS(domain, 'TXT');
+      const answers = json.Answer || [];
+      // Find the SPF record (v=spf1)
+      const spfRecord = answers
+        .map(a => (a.data||'').replace(/"/g,'').trim())
+        .find(r => /^v=spf1/i.test(r)) || null;
+
+      if (selectedSPF === 'exists') {
+        return spfRecord !== null;
+      }
+
+      if (selectedSPF === 'no_spf') {
+        return spfRecord === null;
+      }
+
+      if (selectedSPF === 'keyword') {
+        const kw = document.getElementById('spf-keyword-input').value.trim().toLowerCase();
+        if (!kw) return false;
+        return spfRecord ? spfRecord.toLowerCase().includes(kw) : false;
+      }
+    }
+
+    if (rt === 'ns') {
+      const json = await queryDNS(domain, 'NS');
+      const answers = json.Answer || [];
+
+      if (selectedNS === 'exists') {
+        return answers.length > 0;
+      }
+
+      if (selectedNS === 'keyword') {
+        const kw = document.getElementById('ns-keyword-input').value.trim().toLowerCase();
+        if (!kw) return false;
+        return answers.some(a => (a.data||'').toLowerCase().includes(kw));
+      }
+    }
+
+    return false;
+  }
+
+  // ── Processing ──
+  function flushLog() {
+    if (!logBuffer.length) return;
+    const frag = document.createDocumentFragment();
+    for (const d of logBuffer) {
+      const el = document.createElement('div');
+      el.textContent = d;
+      frag.appendChild(el);
+    }
+    document.getElementById('log').appendChild(frag);
+    document.getElementById('log').scrollTop = 9999;
+    logBuffer = []; logFlushTimer = null;
+  }
+
+  function queueLog(d) {
+    logBuffer.push(d);
+    if (!logFlushTimer) logFlushTimer = setTimeout(flushLog, 150);
+  }
+
+  function maybeUpdateUI() {
+    const now = Date.now();
+    if (now - lastUIUpdate < 33) return;
+    lastUIUpdate = now;
+    const pct = Math.round(checkedCount / totalDomains * 100);
+    document.getElementById('progress-bar').style.width = pct + '%';
+    document.getElementById('progress-label').textContent = `Checking ${checkedCount} / ${totalDomains}... (${pct}%)`;
+    document.getElementById('s-matched').textContent = matchedDomains.length;
+    document.getElementById('s-skipped').textContent = skippedCount;
+  }
+
+  async function startProcessing(domains) {
+    totalDomains = domains.length;
+    matchedDomains = []; skippedCount = 0; checkedCount = 0;
+    logBuffer = []; lastUIUpdate = 0;
+    if (logFlushTimer) { clearTimeout(logFlushTimer); logFlushTimer = null; }
+
+    document.getElementById('s-total').textContent = totalDomains;
+    document.getElementById('s-matched').textContent = '...';
+    document.getElementById('s-skipped').textContent = '...';
+    document.getElementById('progress-wrap').style.display = 'block';
+    document.getElementById('log').style.display = 'block';
+    document.getElementById('log').innerHTML = '';
+    document.getElementById('run-btn').disabled = true;
+    ['dl-btn','copy-btn','reset-btn'].forEach(id => document.getElementById(id).style.display = 'none');
+
+    let idx = 0;
+    async function worker() {
+      while (idx < domains.length) {
+        const domain = domains[idx++];
+        const matched = await checkDomain(domain);
+        checkedCount++;
+        if (matched) { matchedDomains.push(domain); queueLog(domain); }
+        else skippedCount++;
+        maybeUpdateUI();
+      }
+    }
+
+    await Promise.all(Array.from({ length: 60 }, worker));
+
+    flushLog();
+    document.getElementById('progress-bar').style.width = '100%';
+    document.getElementById('progress-label').textContent = `Done — ${matchedDomains.length} matched out of ${totalDomains}.`;
+    document.getElementById('s-matched').textContent = matchedDomains.length;
+    document.getElementById('s-skipped').textContent = skippedCount;
+    document.getElementById('run-btn').disabled = false;
+    ['dl-btn','copy-btn','reset-btn'].forEach(id => document.getElementById(id).style.display = 'inline-block');
+  }
+
+  function getDomains() {
+    const activeTab = document.querySelector('.tab-panel.active').id;
+    if (activeTab === 'tab-text') {
+      return document.getElementById('domain-textarea').value.split('\n').map(l=>l.trim()).filter(Boolean);
+    }
+    return null; // file handled separately
+  }
+
+  function runFilter() {
+    const rt = document.getElementById('record-type').value;
+    if (!rt) return alert('Please select a record type.');
+    if (rt === 'txt' && !selectedPolicy) return alert('Please select a DMARC policy.');
+    if (rt === 'mx' && !selectedMX) return alert('Please select an MX filter type.');
+    if (rt === 'mx' && selectedMX === 'keyword' && !document.getElementById('mx-keyword-input').value.trim()) return alert('Please enter a keyword for MX filtering.');
+
+    const domains = getDomains();
+    if (domains !== null) {
+      if (!domains.length) return alert('No domains found. Please paste at least one domain.');
+      startProcessing(domains);
+    } else {
+      alert('Please upload a file or switch to the Paste Domains tab.');
+    }
+  }
+
+  // File events
+  const dropZone = document.getElementById('drop-zone');
+  const fileInput = document.getElementById('file-input');
+
+  dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+  dropZone.addEventListener('drop', e => {
+    e.preventDefault(); dropZone.classList.remove('drag-over');
+    if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
+  });
+  fileInput.addEventListener('change', e => { if (e.target.files[0]) loadFile(e.target.files[0]); });
+
+  function loadFile(file) {
+    const reader = new FileReader();
+    reader.onload = e => {
+      const domains = e.target.result.split('\n').map(l=>l.trim()).filter(Boolean);
+      if (!domains.length) return alert('No domains found in file.');
+      // store on element for runFilter to pick up
+      dropZone._domains = domains;
+      dropZone.querySelector('.dz-main').textContent = `${file.name} (${domains.length} domains)`;
+      dropZone.querySelector('.dz-sub').textContent = 'Click to change file';
+    };
+    reader.readAsText(file);
+  }
+
+  // Override getDomains to handle file tab
+  const _origGetDomains = getDomains;
+  window.getDomains = function() {
+    const activeTab = document.querySelector('.tab-panel.active').id;
+    if (activeTab === 'tab-file') {
+      if (!dropZone._domains) { alert('Please upload a file first.'); return null; }
+      return dropZone._domains;
+    }
+    return document.getElementById('domain-textarea').value.split('\n').map(l=>l.trim()).filter(Boolean);
+  };
+
+  function downloadResult() {
+    const blob = new Blob([matchedDomains.join('\n')], { type: 'text/plain' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'results.txt';
+    a.click();
+  }
+
+  function copyResult() {
+    navigator.clipboard.writeText(matchedDomains.join('\n')).then(() => {
+      document.getElementById('copy-btn').textContent = 'Copied!';
+      setTimeout(() => { document.getElementById('copy-btn').textContent = 'Copy to clipboard'; }, 2000);
+    });
+  }
+
+  function resetApp() {
+    matchedDomains = []; totalDomains = skippedCount = checkedCount = 0;
+    logBuffer = [];
+    if (logFlushTimer) { clearTimeout(logFlushTimer); logFlushTimer = null; }
+    document.getElementById('log').innerHTML = '';
+    document.getElementById('log').style.display = 'none';
+    document.getElementById('progress-wrap').style.display = 'none';
+    document.getElementById('progress-bar').style.width = '0%';
+    ['s-total','s-matched','s-skipped'].forEach(id => document.getElementById(id).textContent = '—');
+    ['dl-btn','copy-btn','reset-btn'].forEach(id => document.getElementById(id).style.display = 'none');
+    fileInput.value = '';
+    dropZone._domains = null;
+    dropZone.querySelector('.dz-main').textContent = 'Click to upload or drag & drop';
+    dropZone.querySelector('.dz-sub').textContent = 'plain .txt — one domain per line';
+    document.getElementById('domain-textarea').value = '';
+    document.getElementById('run-btn').disabled = false;
+  }
+</script>
+</body>
+</html>
